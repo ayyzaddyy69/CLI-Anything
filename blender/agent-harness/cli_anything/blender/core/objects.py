@@ -14,9 +14,15 @@ MESH_PRIMITIVES = {
     "torus": {"major_radius": 1.0, "minor_radius": 0.25, "major_segments": 48, "minor_segments": 12},
     "monkey": {},
     "empty": {},
+    # 3D text: body is the string; size, extrude and bevel_depth are in
+    # Blender units; align_x is LEFT, CENTER, RIGHT, JUSTIFY or FLUSH.
+    "text": {"body": "Text", "size": 1.0, "extrude": 0.0, "bevel_depth": 0.0,
+             "align_x": "CENTER"},
 }
 
-OBJECT_TYPES = ["MESH", "EMPTY", "ARMATURE", "CURVE", "LATTICE"]
+TEXT_ALIGN_X = ["LEFT", "CENTER", "RIGHT", "JUSTIFY", "FLUSH"]
+
+OBJECT_TYPES = ["MESH", "EMPTY", "ARMATURE", "CURVE", "LATTICE", "FONT"]
 
 
 def _next_id(project: Dict[str, Any], collection_key: str = "objects") -> int:
@@ -52,7 +58,7 @@ def add_object(
 
     Args:
         project: The scene dict
-        mesh_type: Primitive type (cube, sphere, cylinder, cone, plane, torus, monkey, empty)
+        mesh_type: Primitive type (cube, sphere, cylinder, cone, plane, torus, monkey, empty, text)
         name: Object name (auto-generated if None)
         location: [x, y, z] location (default [0, 0, 0])
         rotation: [x, y, z] rotation in degrees (default [0, 0, 0])
@@ -86,9 +92,20 @@ def add_object(
                 )
             default_params[k] = v
 
+    if mesh_type == "text":
+        default_params["body"] = str(default_params["body"])
+        align = str(default_params["align_x"]).upper()
+        if align not in TEXT_ALIGN_X:
+            raise ValueError(f"Invalid align_x: {align}. Valid: {TEXT_ALIGN_X}")
+        default_params["align_x"] = align
+        for key in ("size", "extrude", "bevel_depth"):
+            default_params[key] = float(default_params[key])
+        if default_params["size"] <= 0:
+            raise ValueError("Text size must be positive")
+
     base_name = name or mesh_type.capitalize()
     obj_name = _unique_name(project, base_name, "objects")
-    obj_type = "EMPTY" if mesh_type == "empty" else "MESH"
+    obj_type = {"empty": "EMPTY", "text": "FONT"}.get(mesh_type, "MESH")
 
     obj = {
         "id": _next_id(project, "objects"),

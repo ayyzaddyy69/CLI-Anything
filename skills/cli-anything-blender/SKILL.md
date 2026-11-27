@@ -64,6 +64,7 @@ Scene management commands.
 | `info` | Show scene information |
 | `profiles` | List available scene profiles |
 | `json` | Print raw scene JSON |
+| `world` | Set the background color and strength (`-c R,G,B -w STRENGTH`) |
 
 
 ### Object Group
@@ -72,7 +73,7 @@ Scene management commands.
 
 | Command | Description |
 |---------|-------------|
-| `add` | Add a 3D primitive object |
+| `add` | Add an object: cube, sphere, cylinder, cone, plane, torus, monkey, empty, or 3D `text` |
 | `remove` | Remove an object by index |
 | `duplicate` | Duplicate an object |
 | `transform` | Transform an object (translate, rotate, scale) |
@@ -153,7 +154,7 @@ Render settings and output commands.
 | `settings` | Configure render settings |
 | `info` | Show current render settings |
 | `presets` | List available render presets |
-| `execute` | Render the scene (generates bpy script) |
+| `execute` | Render the scene with Blender headless (`--script-only` writes the bpy script only; `--timeout` sets the limit) |
 | `script` | Generate bpy script without rendering |
 
 ### Preview
@@ -286,6 +287,9 @@ When using this CLI programmatically:
 6. **Read returned artifact paths** such as `hero.png` and `workbench.png`; the JSON payload references files, it does not inline image bytes
 7. **Treat `_bundle_dir` as one snapshot only**; for stable live history, use `_session_dir` plus `_trajectory_path`
 8. **Use `cli-hub previews ...` only to inspect/open existing previews**; preview generation itself always happens through `cli-anything-blender preview ...`
+9. **3D text** is an object type: `object add text -p body="P-type" -p size=0.5 -p extrude=0.05 -p align_x=CENTER`. Assign a material to it like any mesh
+10. **Negative values** work in `set` commands: `light set 0 location -7,-5,6`
+11. **`render execute` needs Blender installed.** Without it, the JSON has `"rendered": false` and a `note`, and the bpy script is kept. If the Blender build has no denoiser, the render runs without denoising and the JSON `note` says so
 
 ## More Information
 

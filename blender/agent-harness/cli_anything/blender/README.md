@@ -38,10 +38,11 @@ python3 -m cli.blender_cli --project scene.json light add sun -r -45,0,30
 # Save
 python3 -m cli.blender_cli --project scene.json scene save
 
-# Generate render script
+# Render with Blender headless (writes the bpy script, then runs Blender)
 python3 -m cli.blender_cli --project scene.json render execute render.png --overwrite
 
-# Execute with Blender (if installed)
+# Only write the script, and run it yourself later
+python3 -m cli.blender_cli --project scene.json render execute render.png --overwrite --script-only
 blender --background --python /path/to/_render_script.py
 ```
 
@@ -106,11 +107,12 @@ scene save     - Save the current scene
 scene info     - Show scene information
 scene profiles - List available scene profiles
 scene json     - Print raw scene JSON
+scene world    - Set the background color and strength
 ```
 
 ### Object Management
 ```
-object add       - Add a primitive (cube, sphere, cylinder, cone, plane, torus, monkey, empty)
+object add       - Add a primitive (cube, sphere, cylinder, cone, plane, torus, monkey, empty, text)
 object remove    - Remove an object by index
 object duplicate - Duplicate an object
 object transform - Translate, rotate, or scale an object
@@ -167,7 +169,7 @@ animation list-keyframes  - List keyframes for an object
 render settings - Configure render settings
 render info     - Show current render settings
 render presets  - List available render presets
-render execute  - Render the scene (generates bpy script)
+render execute  - Render the scene with Blender headless (--script-only: script only)
 render script   - Generate bpy script to stdout
 ```
 
@@ -249,7 +251,7 @@ Since Blender's `.blend` format is binary, this CLI uses a JSON scene format
 and generates Blender Python (bpy) scripts for rendering. The workflow:
 
 1. Edit the scene using CLI commands (creates/modifies JSON)
-2. Generate a bpy script with `render execute` or `render script`
-3. Run the script with `blender --background --python script.py`
+2. `render execute` writes a bpy script and runs `blender --background --python script.py`
+   (`render script` prints the script; `render execute --script-only` writes it without running Blender)
 
 The generated scripts reconstruct the entire scene in Blender and render it.

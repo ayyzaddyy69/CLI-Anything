@@ -306,6 +306,20 @@ def scene_json():
     click.echo(json.dumps(sess.get_project(), indent=2, default=str))
 
 
+@scene.command("world")
+@click.option("--color", "-c", default=None, help="Background color R,G,B (0.0-1.0)")
+@click.option("--strength", "-w", type=float, default=None,
+              help="Background light strength (0 = black, 1 = default)")
+@handle_error
+def scene_world(color, strength):
+    """Set the world background color and strength."""
+    rgb = [float(x) for x in color.split(",")] if color else None
+    sess = get_session()
+    sess.snapshot("Set world background")
+    world = scene_mod.set_world(sess.get_project(), color=rgb, strength=strength)
+    output(world, "World background updated")
+
+
 # ── Object Commands ─────────────────────────────────────────────
 @cli.group("object")
 def object_group():
@@ -315,12 +329,13 @@ def object_group():
 
 @object_group.command("add")
 @click.argument("mesh_type", type=click.Choice(
-    ["cube", "sphere", "cylinder", "cone", "plane", "torus", "monkey", "empty"]))
+    ["cube", "sphere", "cylinder", "cone", "plane", "torus", "monkey", "empty", "text"]))
 @click.option("--name", "-n", default=None, help="Object name")
 @click.option("--location", "-l", default=None, help="Location x,y,z")
 @click.option("--rotation", "-r", default=None, help="Rotation x,y,z (degrees)")
 @click.option("--scale", "-s", default=None, help="Scale x,y,z")
-@click.option("--param", "-p", multiple=True, help="Mesh parameter: key=value")
+@click.option("--param", "-p", multiple=True,
+              help="Mesh parameter: key=value (text: body=..., size, extrude, bevel_depth, align_x)")
 @click.option("--collection", "-c", default=None, help="Target collection")
 @handle_error
 def object_add(mesh_type, name, location, rotation, scale, param, collection):
@@ -334,10 +349,11 @@ def object_add(mesh_type, name, location, rotation, scale, param, collection):
         if "=" not in p:
             raise ValueError(f"Invalid param format: '{p}'. Use key=value.")
         k, v = p.split("=", 1)
-        try:
-            v = float(v) if "." in v else int(v)
-        except ValueError:
-            pass
+        if not (mesh_type == "text" and k == "body"):
+            try:
+                v = float(v) if "." in v else int(v)
+            except ValueError:
+                pass
         params[k] = v
 
     sess = get_session()
@@ -392,7 +408,7 @@ def object_transform(index, translate, rotate, scale):
     output(obj, f"Transformed object {index}: {obj['name']}")
 
 
-@object_group.command("set")
+@object_group.command("set", context_settings={"ignore_unknown_options": True})
 @click.argument("index", type=int)
 @click.argument("prop")
 @click.argument("value")
@@ -466,7 +482,7 @@ def material_assign(material_index, object_index):
     output(result, f"Assigned {result['material']} to {result['object']}")
 
 
-@material.command("set")
+@material.command("set", context_settings={"ignore_unknown_options": True})
 @click.argument("index", type=int)
 @click.argument("prop")
 @click.argument("value")
@@ -574,7 +590,7 @@ def modifier_remove(modifier_index, object_index):
     output(result, f"Removed modifier {modifier_index}")
 
 
-@modifier_group.command("set")
+@modifier_group.command("set", context_settings={"ignore_unknown_options": True})
 @click.argument("modifier_index", type=int)
 @click.argument("param")
 @click.argument("value")
@@ -633,7 +649,7 @@ def camera_add(name, location, rotation, camera_type, focal_length, active):
     output(cam, f"Added camera: {cam['name']}")
 
 
-@camera.command("set")
+@camera.command("set", context_settings={"ignore_unknown_options": True})
 @click.argument("index", type=int)
 @click.argument("prop")
 @click.argument("value")
@@ -700,7 +716,7 @@ def light_add(light_type, name, location, rotation, color, power):
     output(lt, f"Added {light_type} light: {lt['name']}")
 
 
-@light.command("set")
+@light.command("set", context_settings={"ignore_unknown_options": True})
 @click.argument("index", type=int)
 @click.argument("prop")
 @click.argument("value")
@@ -862,15 +878,31 @@ def render_presets():
 @click.option("--frame", "-f", type=int, default=None, help="Specific frame to render")
 @click.option("--animation", "-a", is_flag=True, help="Render full animation")
 @click.option("--overwrite", is_flag=True, help="Overwrite existing file")
+@click.option("--script-only", is_flag=True,
+              help="Only write the bpy script; do not run Blender")
+@click.option("--timeout", type=int, default=3600, show_default=True,
+              help="Maximum seconds to wait for Blender")
 @handle_error
-def render_execute(output_path, frame, animation, overwrite):
-    """Render the scene (generates bpy script)."""
+def render_execute(output_path, frame, animation, overwrite, script_only, timeout):
+    """Render the scene with Blender headless.
+
+    Writes a bpy script next to OUTPUT_PATH and runs Blender on it. If
+    Blender is not installed, the script is kept and its command printed.
+    """
     sess = get_session()
     result = render_mod.render_scene(
         sess.get_project(), output_path,
         frame=frame, animation=animation, overwrite=overwrite,
     )
-    output(result, f"Render script generated: {result['script_path']}")
+    if script_only:
+        output(result, f"Render script generated: {result['script_path']}")
+        return
+    result = render_mod.run_render(result, timeout=timeout)
+    if result.get("rendered"):
+        target = result.get("output_file") or result.get("output_dir")
+        output(result, f"Rendered: {target}")
+    else:
+        output(result, f"Blender not found. Render script generated: {result['script_path']}")
 
 
 @render_group.command("script")

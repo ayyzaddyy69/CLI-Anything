@@ -206,3 +206,34 @@ def list_profiles() -> List[Dict[str, Any]]:
             "fps": p["fps"],
         })
     return result
+
+
+def set_world(
+    project: Dict[str, Any],
+    color: Optional[List[float]] = None,
+    strength: Optional[float] = None,
+) -> Dict[str, Any]:
+    """Set the world background color and light strength.
+
+    Args:
+        color: [R, G, B] in the 0.0-1.0 range.
+        strength: Background light strength (0 = black, 1 = default).
+
+    Returns:
+        The updated world dict.
+    """
+    world = project.setdefault("world", {})
+    if color is not None:
+        if len(color) != 3:
+            raise ValueError(f"Color must have 3 components [R, G, B], got {len(color)}")
+        for c in color:
+            if not 0.0 <= c <= 1.0:
+                raise ValueError(f"Color components must be 0.0-1.0, got {c}")
+        world["background_color"] = [float(c) for c in color]
+    if strength is not None:
+        if strength < 0:
+            raise ValueError(f"Strength must be 0 or more, got {strength}")
+        world["strength"] = float(strength)
+    world.setdefault("background_color", [0.05, 0.05, 0.05])
+    world.setdefault("strength", 1.0)
+    return world

@@ -261,3 +261,89 @@ def generate_bpy_script(
     """
     from cli_anything.blender.utils.bpy_gen import generate_full_script
     return generate_full_script(project, output_path, frame=frame, animation=animation)
+
+
+def _find_rendered_file(output_path: str) -> Optional[str]:
+    """Return the file Blender wrote for a single frame, or None.
+
+    Blender can add a frame number to the name (render.png -> render0001.png).
+    """
+    if os.path.isfile(output_path):
+        return output_path
+    base, ext = os.path.splitext(output_path)
+    for suffix in ("0001", "0000", "1"):
+        candidate = f"{base}{suffix}{ext}"
+        if os.path.isfile(candidate):
+            return candidate
+    return None
+
+
+def run_render(
+    render_info: Dict[str, Any],
+    timeout: int = 3600,
+) -> Dict[str, Any]:
+    """Run Blender headless on the script that render_scene() wrote.
+
+    Args:
+        render_info: The dict that render_scene() returned.
+        timeout: Maximum seconds to wait for Blender.
+
+    Returns:
+        render_info with "rendered" and, on success, "output_file",
+        "file_size" and "blender_version". If Blender is not installed,
+        "rendered" is False and "note" says how to install it.
+
+    Raises:
+        RuntimeError: Blender failed, timed out, or wrote no output file.
+    """
+    import subprocess
+    from cli_anything.blender.utils import blender_backend
+
+    result = dict(render_info)
+    try:
+        blender = blender_backend.find_blender()
+    except RuntimeError as e:
+        result["rendered"] = False
+        result["note"] = f"{e}\nThe bpy script was kept; run the command above after installing."
+        return result
+
+    output_path = result["output_path"]
+    import time
+    started = time.time()
+
+    try:
+        proc = subprocess.run(
+            [blender, "--background", "--python", result["script_path"]],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        raise RuntimeError(f"Blender did not finish within {timeout} seconds. Use --timeout to allow more time.")
+
+    # Blender prints Python errors to stdout and can still exit 0.
+    log = (proc.stdout or "") + (proc.stderr or "")
+    failed = proc.returncode != 0 or "Traceback (most recent call last)" in log
+    if failed:
+        raise RuntimeError(
+            f"Blender render failed (exit {proc.returncode}):\n{log[-1500:]}"
+        )
+
+    if result.get("animation"):
+        result["rendered"] = True
+        result["output_dir"] = os.path.dirname(output_path)
+    else:
+        actual = _find_rendered_file(output_path)
+        # A file older than this run is a leftover, not the new render.
+        if actual is not None and os.path.getmtime(actual) < started - 1:
+            actual = None
+        if actual is None:
+            raise RuntimeError(
+                f"Blender finished but wrote no file at {output_path}.\n{log[-1500:]}"
+            )
+        result["rendered"] = True
+        result["output_file"] = actual
+        result["file_size"] = os.path.getsize(actual)
+
+    if "no OpenImageDenoise" in log:
+        result["note"] = "This Blender build has no denoiser, so the render was not denoised. Raise --samples to reduce noise."
+    result["blender_version"] = blender_backend.get_version()
+    return result

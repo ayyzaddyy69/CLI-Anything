@@ -1261,3 +1261,114 @@ print('Render complete')
         size = os.path.getsize(actual_output)
         assert size > 0
         print(f"\n  Minimal render: {actual_output} ({size:,} bytes)")
+
+
+class TestHarnessUsability:
+    """render execute runs Blender; world, text and negative set values."""
+
+    CLI_BASE = _resolve_cli("cli-anything-blender")
+
+    def _cli(self, project, *args, timeout=180):
+        result = subprocess.run(
+            self.CLI_BASE + ["--json", "--project", project, *args],
+            capture_output=True, text=True, timeout=timeout,
+        )
+        assert result.returncode == 0, result.stdout + result.stderr
+        return json.loads(result.stdout)
+
+    def _small_scene(self, tmp_dir, engine="WORKBENCH"):
+        project = os.path.join(tmp_dir, "scene.blend-cli.json")
+        subprocess.run(
+            self.CLI_BASE + ["scene", "new", "-rx", "160", "-ry", "120",
+                             "--engine", engine, "--samples", "1", "-o", project],
+            check=True, capture_output=True, text=True,
+        )
+        self._cli(project, "object", "add", "cube")
+        self._cli(project, "camera", "add", "-l", "5,-5,3", "-r", "63,0,46", "--active")
+        self._cli(project, "light", "add", "sun", "-r", "45,0,30")
+        return project
+
+    def test_render_execute_runs_blender(self, tmp_dir):
+        project = self._small_scene(tmp_dir)
+        out = os.path.join(tmp_dir, "out.png")
+        data = self._cli(project, "render", "execute", out)
+        assert data["rendered"] is True
+        with open(data["output_file"], "rb") as f:
+            assert f.read(8) == PNG_MAGIC
+
+    def test_render_execute_script_only(self, tmp_dir):
+        project = self._small_scene(tmp_dir)
+        out = os.path.join(tmp_dir, "out.png")
+        data = self._cli(project, "render", "execute", out, "--script-only")
+        assert "rendered" not in data
+        assert os.path.isfile(data["script_path"])
+        assert not os.path.exists(out)
+
+    def test_run_render_without_blender_keeps_script(self, tmp_dir, monkeypatch):
+        from cli_anything.blender.core import render as render_mod
+        from cli_anything.blender.utils import blender_backend
+
+        def missing():
+            raise RuntimeError("Blender is not installed.")
+
+        monkeypatch.setattr(blender_backend, "find_blender", missing)
+        proj = create_scene(engine="WORKBENCH")
+        info = render_scene(proj, os.path.join(tmp_dir, "x.png"), overwrite=True)
+        result = render_mod.run_render(info)
+        assert result["rendered"] is False
+        assert "not installed" in result["note"]
+        assert os.path.isfile(result["script_path"])
+
+    def test_cycles_denoising_falls_back_when_build_lacks_it(self, tmp_dir):
+        project = self._small_scene(tmp_dir, engine="CYCLES")
+        self._cli(project, "render", "settings", "--denoising")
+        out = os.path.join(tmp_dir, "cycles.png")
+        data = self._cli(project, "render", "execute", out)
+        assert data["rendered"] is True
+        with open(data["script_path"]) as f:
+            assert "with_openimagedenoise" in f.read()
+
+    def test_set_accepts_negative_values(self, tmp_dir):
+        project = self._small_scene(tmp_dir)
+        data = self._cli(project, "light", "set", "0", "location", "-7,-5,6")
+        assert data["value"] == [-7.0, -5.0, 6.0]
+        data = self._cli(project, "object", "set", "0", "location", "-1.5,0,-2")
+        assert data["value"] == [-1.5, 0.0, -2.0]
+
+    def test_scene_world(self, tmp_dir):
+        project = self._small_scene(tmp_dir)
+        data = self._cli(project, "scene", "world", "-c", "0.1,0.2,0.3", "-w", "0.5")
+        assert data["background_color"] == [0.1, 0.2, 0.3]
+        assert data["strength"] == 0.5
+        script = generate_full_script(open_scene(project), "/tmp/w.png")
+        assert "(0.1, 0.2, 0.3, 1.0)" in script
+        assert "bg_node.inputs[1].default_value = 0.5" in script
+
+    def test_scene_world_rejects_bad_color(self):
+        from cli_anything.blender.core.scene import set_world
+        with pytest.raises(ValueError):
+            set_world(create_scene(), color=[1.5, 0, 0])
+        with pytest.raises(ValueError):
+            set_world(create_scene(), color=[0.1, 0.2])
+
+    def test_text_object_renders(self, tmp_dir):
+        project = self._small_scene(tmp_dir)
+        data = self._cli(project, "object", "add", "text", "-p", "body=3.14 P-type",
+                         "-p", "extrude=0.1", "-p", "align_x=center")
+        assert data["type"] == "FONT"
+        assert data["mesh_params"]["body"] == "3.14 P-type"
+        assert data["mesh_params"]["align_x"] == "CENTER"
+        out = os.path.join(tmp_dir, "text.png")
+        result = self._cli(project, "render", "execute", out)
+        assert result["rendered"] is True
+
+    def test_text_object_rejects_bad_align(self):
+        obj = add_object(create_scene(), mesh_type="text", mesh_params={"align_x": "left"})
+        assert obj["mesh_params"]["align_x"] == "LEFT"
+        with pytest.raises(ValueError):
+            add_object(create_scene(), mesh_type="text", mesh_params={"align_x": "UP"})
+
+    def test_modifier_add_with_params(self, tmp_dir):
+        project = self._small_scene(tmp_dir)
+        data = self._cli(project, "modifier", "add", "subdivision_surface", "-o", "0", "-p", "levels=2")
+        assert data["params"]["levels"] == 2

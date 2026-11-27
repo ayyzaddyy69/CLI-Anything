@@ -102,9 +102,21 @@ def _gen_render_settings(project: Dict[str, Any]) -> List[str]:
     render = project.get("render", {})
     engine = render.get("engine", "CYCLES")
 
+    if engine == "EEVEE":
+        # Blender 4.2-4.x names EEVEE 'BLENDER_EEVEE_NEXT'; older and 5.x
+        # releases use 'BLENDER_EEVEE'. Try one, then the other.
+        engine_lines = [
+            "try:",
+            "    scene.render.engine = 'BLENDER_EEVEE_NEXT'",
+            "except TypeError:",
+            "    scene.render.engine = 'BLENDER_EEVEE'",
+        ]
+    else:
+        engine_lines = [f"scene.render.engine = '{_engine_to_bpy(engine)}'"]
+
     lines = [
         "# ── Render Settings ─────────────────────────────────────────",
-        f"scene.render.engine = '{_engine_to_bpy(engine)}'",
+        *engine_lines,
         f"scene.render.resolution_x = {render.get('resolution_x', 1920)}",
         f"scene.render.resolution_y = {render.get('resolution_y', 1080)}",
         f"scene.render.resolution_percentage = {render.get('resolution_percentage', 100)}",
@@ -113,7 +125,21 @@ def _gen_render_settings(project: Dict[str, Any]) -> List[str]:
 
     if engine == "CYCLES":
         lines.append(f"scene.cycles.samples = {render.get('samples', 128)}")
-        lines.append(f"scene.cycles.use_denoising = {render.get('use_denoising', True)}")
+        if render.get("use_denoising", True):
+            # Some distro builds of Blender (for example Ubuntu's) have no
+            # OpenImageDenoise, and the render fails if denoising is on.
+            lines.extend([
+                "try:",
+                "    import _cycles",
+                "    _has_denoiser = bool(getattr(_cycles, 'with_openimagedenoise', True))",
+                "except ImportError:",
+                "    _has_denoiser = True",
+                "scene.cycles.use_denoising = _has_denoiser",
+                "if not _has_denoiser:",
+                "    print('cli-anything: this Blender build has no OpenImageDenoise; rendering without denoising')",
+            ])
+        else:
+            lines.append("scene.cycles.use_denoising = False")
     elif engine == "EEVEE":
         lines.append(f"scene.eevee.taa_render_samples = {render.get('samples', 64)}")
 
@@ -135,6 +161,7 @@ def _gen_world_settings(project: Dict[str, Any]) -> List[str]:
         "bg_node = world.node_tree.nodes.get('Background')",
         "if bg_node:",
         f"    bg_node.inputs[0].default_value = ({bg[0]}, {bg[1]}, {bg[2]}, 1.0)",
+        f"    bg_node.inputs[1].default_value = {world.get('strength', 1.0)}",
     ]
 
     if world.get("use_hdri") and world.get("hdri_path"):
@@ -245,6 +272,15 @@ def _gen_objects(project: Dict[str, Any]) -> List[str]:
             lines.append(f"bpy.ops.mesh.primitive_monkey_add(location=({loc[0]}, {loc[1]}, {loc[2]}))")
         elif mesh_type == "empty":
             lines.append(f"bpy.ops.object.empty_add(location=({loc[0]}, {loc[1]}, {loc[2]}))")
+        elif mesh_type == "text":
+            lines.extend([
+                f"bpy.ops.object.text_add(location=({loc[0]}, {loc[1]}, {loc[2]}))",
+                f"bpy.context.active_object.data.body = {str(params.get('body', 'Text'))!r}",
+                f"bpy.context.active_object.data.size = {float(params.get('size', 1.0))}",
+                f"bpy.context.active_object.data.extrude = {float(params.get('extrude', 0.0))}",
+                f"bpy.context.active_object.data.bevel_depth = {float(params.get('bevel_depth', 0.0))}",
+                f"bpy.context.active_object.data.align_x = {str(params.get('align_x', 'CENTER')).upper()!r}",
+            ])
         else:
             lines.append(f"# Unknown mesh type: {mesh_type}")
             continue

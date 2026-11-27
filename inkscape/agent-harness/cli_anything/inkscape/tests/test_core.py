@@ -908,6 +908,20 @@ class TestGradients:
     def _make_doc(self):
         return create_document()
 
+    def test_ids_unique_across_separate_cli_calls(self):
+        # Each one-shot CLI call is a new process, so the counter restarts.
+        proj = self._make_doc()
+        reset_id_counter()
+        first = add_linear_gradient(proj)
+        reset_id_counter()
+        second = add_linear_gradient(proj)
+        reset_id_counter()
+        rect_a = add_rect(proj)
+        reset_id_counter()
+        rect_b = add_rect(proj)
+        assert first["id"] != second["id"]
+        assert rect_a["id"] != rect_b["id"]
+
     def test_add_linear_gradient(self):
         proj = self._make_doc()
         grad = add_linear_gradient(proj)

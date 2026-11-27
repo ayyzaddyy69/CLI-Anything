@@ -161,11 +161,33 @@ def update_element_style(element: ET.Element, updates: Dict[str, str]) -> Dict[s
 _id_counter = 0
 
 
-def generate_id(prefix: str = "obj") -> str:
-    """Generate a unique ID for an SVG element."""
+def _collect_ids(node: Any, ids: set) -> None:
+    if isinstance(node, dict):
+        value = node.get("id")
+        if isinstance(value, str):
+            ids.add(value)
+        for child in node.values():
+            _collect_ids(child, ids)
+    elif isinstance(node, list):
+        for child in node:
+            _collect_ids(child, ids)
+
+
+def generate_id(prefix: str = "obj", project: Optional[Dict[str, Any]] = None) -> str:
+    """Generate a unique ID for an SVG element.
+
+    The counter lives in process memory and restarts with each one-shot CLI
+    call. Pass the project so IDs already stored in it are skipped.
+    """
     global _id_counter
-    _id_counter += 1
-    return f"{prefix}{_id_counter}"
+    used: set = set()
+    if project is not None:
+        _collect_ids(project, used)
+    while True:
+        _id_counter += 1
+        candidate = f"{prefix}{_id_counter}"
+        if candidate not in used:
+            return candidate
 
 
 def reset_id_counter() -> None:
